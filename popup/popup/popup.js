@@ -1,3 +1,4 @@
+// popup.js - Complete Updated Version
 function debugLogPopup(message, data = null, isError = false) {
   const timestamp = new Date().toISOString();
 
@@ -153,65 +154,13 @@ function openLinkModal({ edit = false, name = "", url = "" } = {}) {
   document.getElementById("linkUrlInput").value = url;
   editingLinkName = edit ? name : null;
 }
+
 function closeLinkModal() {
   document.getElementById("linkModalOverlay").style.display = "none";
   document.getElementById("linkNameInput").value = "";
   document.getElementById("linkUrlInput").value = "";
   editingLinkName = null;
 }
-document.getElementById("cancelLinkModalBtn").onclick = closeLinkModal;
-document.getElementById("linkModalOverlay").onclick = function (e) {
-  if (e.target === this) closeLinkModal();
-};
-
-document.getElementById("save-link").onclick = function () {
-  getCurrentUrl().then((url) => {
-    if (!url) return;
-    openLinkModal({ edit: false, name: "", url });
-  });
-};
-document.getElementById("saveLinkModalBtn").onclick = function () {
-  const name = document.getElementById("linkNameInput").value.trim();
-  const url = document.getElementById("linkUrlInput").value.trim();
-  if (!name || !url) {
-    alert("Both name and URL are required.");
-    return;
-  }
-  chrome.storage.local.get("savedLinks", (result) => {
-    const savedLinks = result.savedLinks || {};
-    if (editingLinkName && editingLinkName !== name && name in savedLinks) {
-      alert("Link name already exists.");
-      return;
-    }
-    if (!editingLinkName && name in savedLinks) {
-      alert("Link name already exists.");
-      return;
-    }
-    if (!editingLinkName && Object.values(savedLinks).includes(url)) {
-      alert("Link already exists.");
-      return;
-    }
-    if (editingLinkName) {
-      // Edit mode: rename or update url
-      const updatedLinks = { ...savedLinks };
-      if (editingLinkName !== name) delete updatedLinks[editingLinkName];
-      updatedLinks[name] = url;
-      chrome.storage.local.set({ savedLinks: updatedLinks }, () => {
-        closeLinkModal();
-        renderSavedLinks();
-      });
-    } else {
-      // Add mode
-      chrome.storage.local.set(
-        { savedLinks: { ...savedLinks, [name]: url } },
-        () => {
-          closeLinkModal();
-          renderSavedLinks();
-        }
-      );
-    }
-  });
-};
 
 function renderSavedLinks() {
   const accordion = document.getElementById("linksAccordion");
@@ -281,175 +230,252 @@ function renderSavedLinks() {
   });
 }
 
-document.addEventListener("click", (event) => {
-  if (event.target.tagName === "BUTTON") {
-    const buttonId = event.target.id;
-    const button = document.getElementById(buttonId);
-    switch (buttonId) {
-      case "form-control-button":
-        chrome.tabs.create({ url: "/popup/formControl/formControl.html" });
-        break;
-      case "filter-settings-button":
-        chrome.tabs.create({
-          url: "/popup/filterSettings/filterSettings.html",
-        });
-        break;
-      case "external-apply-button":
-        chrome.tabs.create({ url: "/popup/externalApply/externalApply.html" });
-        break;
-      case "export-button":
-        chrome.storage.local.get(null, function (data) {
-          const jsonData = JSON.stringify(data, null, 2);
-          const blob = new Blob([jsonData], { type: "application/json" });
-          const url = URL.createObjectURL(blob);
+function getTime() {
+  const now = new Date();
+  return {
+    day: now.getDate(),
+    month: now.getMonth() + 1,
+    hour: now.getHours(),
+    minute: now.getMinutes()
+  };
+}
 
-          const link = document.createElement("a");
-          link.href = url;
-          const { day, hour, minute, month } = getTime();
-          link.download = `autoapply_settings_${day}_${month}_[${hour}_${minute}].json`;
-          link.click();
-
-          URL.revokeObjectURL(url);
-        });
-        break;
-      case "import-button":
-        document.getElementById("import-file").click();
-        break;
-      case "save-link":
-        // This case is now handled by the new modal logic
-        break;
-      case "show-links":
-        try {
-          let accordion = document.getElementById("linksAccordion");
-
-          const dataset = button.dataset;
-          if (dataset.open === "true") {
-            button.textContent = "Show job search links";
-            button.style.backgroundColor = "rgb(9, 2, 214, 0.8)";
-            button.dataset.open = "false";
-            if (accordion) {
-              accordion.style.display = "none";
-            }
-          } else {
-            button.dataset.open = "true";
-            button.textContent = "Hide job search link";
-            button.style.backgroundColor = "rgb(220,53,69)";
-
-            if (accordion) {
-              accordion.style.display = "block";
-            }
-          }
-          if (!accordion) {
-            if (dataset.open === "true") {
-              accordion = document.createElement("div");
-              accordion.id = "linksAccordion";
-              accordion.style.border = "1px solid #ccc";
-              accordion.style.marginTop = "10px";
-              accordion.style.padding = "10px";
-              accordion.style.background = "#f9f9f9";
-              accordion.style.borderRadius = "4px";
-              const content = document.createElement("div");
-              content.className = "accordion-content";
-              content.style.display = "block";
-              accordion.appendChild(content);
-              const linksRow = document.querySelector(".links-buttons-row");
-              linksRow.parentNode.insertBefore(accordion, linksRow.nextSibling);
-            }
-          }
-          if (accordion && dataset.open === "true") {
-            renderSavedLinks();
-          }
-        } catch (error) {
-          debugLogPopupError("Cannot show links case 'show-links'", error);
-        }
-        break;
-      case "debug-logs-button":
-        chrome.tabs.create({
-          url: "/popup/debugLogs/debugLogs.html",
-          active: true,
-        });
-        break;
-      case "start-auto-apply-button":
-        if (
-          typeof chrome !== "undefined" &&
-          chrome?.storage &&
-          chrome?.storage.local
-        ) {
-          chrome.storage.local.get(
-            "autoApplyRunning",
-            ({ autoApplyRunning }) => {
-              const newState = !autoApplyRunning;
-              changeAutoApplyButton(newState, button);
-              chrome.tabs.query(
-                { active: true, currentWindow: true },
-                (tabs) => {
-                  const noActiveTabsText =
-                    "No active tabs found try to go to a LinkedIn job search page or refresh the page.";
-                  if (tabs && tabs?.length > 0) {
-                    const currentTabId = tabs?.[0].id;
-                    chrome.runtime.sendMessage(
-                      {
-                        action: newState ? "startAutoApply" : "stopAutoApply",
-                        tabId: currentTabId,
-                      },
-                      (response) => {
-                        if (response?.success) {
-                          chrome.storage.local.set({
-                            autoApplyRunning: newState,
-                          });
-                        } else {
-                          chrome.storage.local.set(
-                            { autoApplyRunning: false },
-                            () => {
-                              changeAutoApplyButton(false, button);
-                              if (
-                                response?.message === "No active tab found."
-                              ) {
-                                alert(noActiveTabsText);
-                              }
-                            }
-                          );
-                        }
-                      }
-                    );
-                  } else {
-                    alert(noActiveTabsText);
-                  }
-                }
-              );
-            }
-          );
-        }
-    }
-  }
-});
-
-document
-  .getElementById("import-file")
-  .addEventListener("change", function (event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function (e) {
-      try {
-        if (e?.target?.result && typeof e.target.result === "string") {
-          const importedData = JSON.parse(e.target.result);
-          chrome.storage.local.set(importedData, function () {
-            alert("Settings imported successfully!");
-          });
-        } else {
-          alert("Error reading file.");
-        }
-      } catch (err) {
-        alert("Parsing error JSON. " + err);
-      }
-    };
-    reader.readAsText(file);
-  });
-
+// Initialize popup functionality
 document.addEventListener("DOMContentLoaded", () => {
   const autoApplyButton = document.getElementById("start-auto-apply-button");
 
+  // Set up modal event listeners
+  document.getElementById("cancelLinkModalBtn").onclick = closeLinkModal;
+  document.getElementById("linkModalOverlay").onclick = function (e) {
+    if (e.target === this) closeLinkModal();
+  };
+
+  document.getElementById("save-link").onclick = function () {
+    getCurrentUrl().then((url) => {
+      if (!url) return;
+      openLinkModal({ edit: false, name: "", url });
+    });
+  };
+
+  document.getElementById("saveLinkModalBtn").onclick = function () {
+    const name = document.getElementById("linkNameInput").value.trim();
+    const url = document.getElementById("linkUrlInput").value.trim();
+    if (!name || !url) {
+      alert("Both name and URL are required.");
+      return;
+    }
+    chrome.storage.local.get("savedLinks", (result) => {
+      const savedLinks = result.savedLinks || {};
+      if (editingLinkName && editingLinkName !== name && name in savedLinks) {
+        alert("Link name already exists.");
+        return;
+      }
+      if (!editingLinkName && name in savedLinks) {
+        alert("Link name already exists.");
+        return;
+      }
+      if (!editingLinkName && Object.values(savedLinks).includes(url)) {
+        alert("Link already exists.");
+        return;
+      }
+      if (editingLinkName) {
+        // Edit mode: rename or update url
+        const updatedLinks = { ...savedLinks };
+        if (editingLinkName !== name) delete updatedLinks[editingLinkName];
+        updatedLinks[name] = url;
+        chrome.storage.local.set({ savedLinks: updatedLinks }, () => {
+          closeLinkModal();
+          renderSavedLinks();
+        });
+      } else {
+        // Add mode
+        chrome.storage.local.set(
+          { savedLinks: { ...savedLinks, [name]: url } },
+          () => {
+            closeLinkModal();
+            renderSavedLinks();
+          }
+        );
+      }
+    });
+  };
+
+  // Set up main button event listeners
+  document.addEventListener("click", (event) => {
+    if (event.target.tagName === "BUTTON") {
+      const buttonId = event.target.id;
+      const button = document.getElementById(buttonId);
+      switch (buttonId) {
+        case "form-control-button":
+          chrome.tabs.create({ url: "/popup/formControl/formControl.html" });
+          break;
+        case "filter-settings-button":
+          chrome.tabs.create({
+            url: "/popup/filterSettings/filterSettings.html",
+          });
+          break;
+        case "external-apply-button":
+          chrome.tabs.create({ url: "/popup/externalApply/externalApply.html" });
+          break;
+        case "export-button":
+          chrome.storage.local.get(null, function (data) {
+            const jsonData = JSON.stringify(data, null, 2);
+            const blob = new Blob([jsonData], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement("a");
+            link.href = url;
+            const { day, hour, minute, month } = getTime();
+            link.download = `autoapply_settings_${day}_${month}_[${hour}_${minute}].json`;
+            link.click();
+
+            URL.revokeObjectURL(url);
+          });
+          break;
+        case "import-button":
+          document.getElementById("import-file").click();
+          break;
+        case "save-link":
+          // Handled by modal logic above
+          break;
+        case "show-links":
+          try {
+            let accordion = document.getElementById("linksAccordion");
+
+            const dataset = button.dataset;
+            if (dataset.open === "true") {
+              button.textContent = "Show job search links";
+              button.style.backgroundColor = "rgb(9, 2, 214, 0.8)";
+              button.dataset.open = "false";
+              if (accordion) {
+                accordion.style.display = "none";
+              }
+            } else {
+              button.dataset.open = "true";
+              button.textContent = "Hide job search link";
+              button.style.backgroundColor = "rgb(220,53,69)";
+
+              if (accordion) {
+                accordion.style.display = "block";
+              }
+            }
+            if (!accordion) {
+              if (dataset.open === "true") {
+                accordion = document.createElement("div");
+                accordion.id = "linksAccordion";
+                accordion.style.border = "1px solid #ccc";
+                accordion.style.marginTop = "10px";
+                accordion.style.padding = "10px";
+                accordion.style.background = "#f9f9f9";
+                accordion.style.borderRadius = "4px";
+                const content = document.createElement("div");
+                content.className = "accordion-content";
+                content.style.display = "block";
+                accordion.appendChild(content);
+                const linksRow = document.querySelector(".links-buttons-row");
+                linksRow.parentNode.insertBefore(accordion, linksRow.nextSibling);
+              }
+            }
+            if (accordion && dataset.open === "true") {
+              renderSavedLinks();
+            }
+          } catch (error) {
+            debugLogPopupError("Cannot show links case 'show-links'", error);
+          }
+          break;
+        case "debug-logs-button":
+          chrome.tabs.create({
+            url: "/popup/debugLogs/debugLogs.html",
+            active: true,
+          });
+          break;
+        case "profile-button":
+          chrome.tabs.create({ url: chrome.runtime.getURL('pages/profile.html') });
+          break;
+        case "application-history-button":
+          chrome.tabs.create({ url: chrome.runtime.getURL('pages/applications.html') });
+          break;
+        case "start-auto-apply-button":
+          if (
+            typeof chrome !== "undefined" &&
+            chrome?.storage &&
+            chrome?.storage.local
+          ) {
+            chrome.storage.local.get(
+              "autoApplyRunning",
+              ({ autoApplyRunning }) => {
+                const newState = !autoApplyRunning;
+                changeAutoApplyButton(newState, button);
+                chrome.tabs.query(
+                  { active: true, currentWindow: true },
+                  (tabs) => {
+                    const noActiveTabsText =
+                      "No active tabs found try to go to a LinkedIn job search page or refresh the page.";
+                    if (tabs && tabs?.length > 0) {
+                      const currentTabId = tabs?.[0].id;
+                      chrome.runtime.sendMessage(
+                        {
+                          action: newState ? "startAutoApply" : "stopAutoApply",
+                          tabId: currentTabId,
+                        },
+                        (response) => {
+                          if (response?.success) {
+                            chrome.storage.local.set({
+                              autoApplyRunning: newState,
+                            });
+                          } else {
+                            chrome.storage.local.set(
+                              { autoApplyRunning: false },
+                              () => {
+                                changeAutoApplyButton(false, button);
+                                if (
+                                  response?.message === "No active tab found."
+                                ) {
+                                  alert(noActiveTabsText);
+                                }
+                              }
+                            );
+                          }
+                        }
+                      );
+                    } else {
+                      alert(noActiveTabsText);
+                    }
+                  }
+                );
+              }
+            );
+          }
+          break;
+      }
+    }
+  });
+
+  // Set up import file listener
+  document
+    .getElementById("import-file")
+    .addEventListener("change", function (event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          if (e?.target?.result && typeof e.target.result === "string") {
+            const importedData = JSON.parse(e.target.result);
+            chrome.storage.local.set(importedData, function () {
+              alert("Settings imported successfully!");
+            });
+          } else {
+            alert("Error reading file.");
+          }
+        } catch (err) {
+          alert("Parsing error JSON. " + err);
+        }
+      };
+      reader.readAsText(file);
+    });
+
+  // Initialize auto-apply button state
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs && tabs.length > 0) {
       const currentTabId = tabs[0].id;
@@ -472,6 +498,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  // Initialize settings toggles
   const switchInput = document.getElementById(
     "stop-if-not-exist-in-form-control"
   );
